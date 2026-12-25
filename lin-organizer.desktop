@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Lin Organizer
+Comment=Бесплатный аналог Reg Organizer
+Exec=/home/jktel/Документы/Проект по умолчанию/lin-organizer/target/release/lin-organizer
+Terminal=false
+Categories=System;Monitor;
+Keywords=organizer;cleaner; optimizer;система;очистка;
