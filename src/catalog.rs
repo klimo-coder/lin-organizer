@@ -45,6 +45,45 @@ fn save_wiki_cache(map: &HashMap<String, String>) {
     let _ = fs::write(wiki_cache_path(), s);
 }
 
+fn json_string_with_len(s: &str) -> Option<(String, usize)> {
+    let b = s.as_bytes();
+    if b.first() != Some(&b'"') { return None; }
+    let mut i = 1;
+    let mut out = String::new();
+    while i < b.len() {
+        match b[i] {
+            b'"' => return Some((out, i + 1)),
+            b'\\' => {
+                i += 1;
+                if i >= b.len() { return None; }
+                match b[i] {
+                    b'n' => out.push('\n'),
+                    b'r' => out.push('\r'),
+                    b't' => out.push('\t'),
+                    b'"' => out.push('"'),
+                    b'\\' => out.push('\\'),
+                    b'/' => out.push('/'),
+                    b'u' => {
+                        if i + 4 >= b.len() { return None; }
+                        let hex = std::str::from_utf8(&b[i + 1..i + 5]).ok()?;
+                        let code = u32::from_str_radix(hex, 16).ok()?;
+                        if let Some(ch) = char::from_u32(code) { out.push(ch); }
+                        i += 4;
+                    }
+                    other => out.push(other as char),
+                }
+                i += 1;
+            }
+            _ => {
+                let ch = s[i..].chars().next()?;
+                out.push(ch);
+                i += ch.len_utf8();
+            }
+        }
+    }
+    None
+}
+
 fn serde_free_object(s: &str) -> Option<HashMap<String, String>> {
     let mut map = HashMap::new();
     let mut rest = s.trim();
@@ -53,17 +92,13 @@ fn serde_free_object(s: &str) -> Option<HashMap<String, String>> {
     loop {
         rest = rest.trim_start();
         if rest.starts_with('}') || rest.is_empty() { break; }
-        let key = crate::parse_json_string(rest);
-        let klen = key.len() + 2;
-        if rest.len() < klen { break; }
-        rest = rest[klen..].trim_start();
+        let (key, klen) = json_string_with_len(rest)?;
+        rest = &rest[klen..].trim_start();
         if !rest.starts_with(':') { break; }
-        rest = rest[1..].trim_start();
-        let val = crate::parse_json_string(rest);
-        let vlen = val.len() + 2;
+        rest = &rest[1..].trim_start();
+        let (val, vlen) = json_string_with_len(rest)?;
         map.insert(key, val);
-        if rest.len() < vlen { break; }
-        rest = rest[vlen..].trim_start();
+        rest = &rest[vlen..].trim_start();
         if rest.starts_with(',') { rest = &rest[1..]; }
     }
     Some(map)

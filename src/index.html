@@ -145,7 +145,7 @@ input.search:focus,select.sel:focus{border-color:var(--accent)}
 
   <!-- JUNK -->
   <section class="page" id="page-junk">
-    <div class="hint">Сканирование кэша и мусора. Отмечайте только нужные категории. Кэш приложений и миниатюры пересоздаются автоматически; корзина удаляется без возможности восстановления.</div>
+    <div class="hint" id="junkHint">Сканирование кэша и мусора. Отмечайте только нужные категории. Кэш приложений и миниатюры пересоздаются автоматически; корзина удаляется без возможности восстановления.</div>
     <div class="toolbar">
       <button class="btn primary" id="junkScan">↻ Сканировать</button>
       <button class="btn" id="junkSelectAll">Выбрать всё</button>
@@ -185,6 +185,7 @@ input.search:focus,select.sel:focus{border-color:var(--accent)}
 <div class="toast" id="toast"></div>
 <script>
 const $ = (s) => document.querySelector(s);
+const $$ = (s) => Array.from(document.querySelectorAll(s));
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmtSize = (b) => { b = Number(b)||0; if(b<1024) return b+' Б'; const u=['КБ','МБ','ГБ','ТБ']; let i=-1; do{b/=1024;i++}while(b>=1024&&i<u.length-1); return b.toFixed(1)+' '+u[i]; };
 async function api(path, data){
@@ -224,7 +225,7 @@ $('#themeBtn').onclick=()=>{
 if(localStorage.getItem('lo-theme')==='light') document.body.classList.add('light');
 
 function load(p){
-  if(p==='dashboard') loadDashboard();
+  if(p==='dashboard') loadDashboard().catch(e=>{ const h=$('#platformHint'); if(h) h.textContent='Ошибка загрузки данных: '+e; });
   else if(p==='autostart') loadAutostart();
   else if(p==='junk') scanJunk();
   else if(p==='packages') loadPackages('');
@@ -241,8 +242,8 @@ $('#refreshBtn').onclick = $('#mainRefresh').onclick;
 function applyPlatformUI(s){
   const isWin = /windows/i.test(s.os||'') || /windows/i.test(s.desktop||'') || /windows/i.test(s.kernel||'');
   window.__isWin = isWin;
-  $('#platformBadge').textContent = isWin ? 'Windows' : 'Linux';
-  $('#platformHint').innerHTML = isWin
+  const badge = $('#platformBadge'); if(badge) badge.textContent = isWin ? 'Windows' : 'Linux';
+  const phint = $('#platformHint'); if(phint) phint.innerHTML = isWin
     ? 'В Windows используются <b>реестр</b> (автозагрузка), <b>службы Windows</b>, <b>winget/реестр установленных программ</b> и безопасная очистка пользовательских временных папок.'
     : 'В Linux используются <b>XDG autostart</b>, <b>dpkg/apt</b>, <b>systemd</b> и <b>gsettings</b>.';
   const ph = $('#packagesHint'); if(ph) ph.innerHTML = isWin
@@ -257,6 +258,7 @@ function applyPlatformUI(s){
   const jh = $('#junkHint'); if(jh) jh.innerHTML = isWin
     ? 'Временные файлы пользователя/Windows, отчёты ошибок и Prefetch. Системные папки очищаются по возможности; часть файлов может быть занята системой.'
     : 'Файлы кэша, миниатюры, корзина и архивы пакетов. Системный кэш APT очищается через <span class="mono">pkexec</span>.';
+  titles.tweaks[1] = isWin ? 'Настройки Проводника и тем Windows' : 'Параметры рабочего стола GNOME';
   const ah = $('#autostartHint'); if(ah) ah.innerHTML = isWin
     ? 'Автозагрузка Windows: записи реестра <span class="mono">HKCU/HKLM ... Run/RunOnce</span> и папка <span class="mono">Startup</span>. Отключение переносит запись в резервную ветку Lin Organizer, чтобы её можно было вернуть.'
     : 'Управление программами в автозагрузке (XDG Autostart). Отключение системного элемента создаёт локальную копию с <span class="mono">Hidden=true</span>.';
@@ -291,7 +293,8 @@ async function loadAutostart(){
   const items = await api('/api/autostart');
   const q = ($('#asSearch').value||'').toLowerCase();
   const list = (items||[]).filter(i => (i.name||'').toLowerCase().includes(q) || (i.exec||'').toLowerCase().includes(q) || (i.path||'').toLowerCase().includes(q));
-  $('#autostartList').innerHTML = list.map(i => {
+  $('#asCount').textContent = list.length;
+  $('#asList').innerHTML = list.map(i => {
     const kind = i.run_key ? ((i.kind||i.hive||'HKCU') + '|' + i.run_key) : (i.system ? 'system':'user');
     const meta = i.path || i.exec || '';
     return `<div class="item">
@@ -304,9 +307,9 @@ async function loadAutostart(){
       </div>
     </div>
     <div class="right"><label class="toggle"><input type="checkbox" ${i.enabled?'checked':''} data-as="${esc(i.file)}" data-kind="${esc(kind)}"><span></span></label></div></div>`;}).join('') || '<div class="muted" style="padding:20px">Ничего не найдено</div>';
-  $$('#autostartList [data-as]').forEach(cb => cb.onchange = async () => {
+  $$('#asList [data-as]').forEach(cb => cb.onchange = async () => {
     const r = await api('/api/autostart/toggle', {name:cb.dataset.as, kind:cb.dataset.kind, enable:cb.checked});
-    notify(r && r.ok ? 'Автозагрузка обновлена' : ('Ошибка: '+((r&&(r.output||r.error))||'не удалось изменить')));
+    toast(r && r.ok ? 'Автозагрузка обновлена' : ('Ошибка: '+((r&&(r.output||r.error))||'не удалось изменить')));
     loadAutostart();
   });
 }
@@ -407,7 +410,7 @@ async function loadEnv(){
   $('#envList').innerHTML = items.map(i=>`<div class="row"><div class="info"><div class="title mono">${esc(i.key)}</div><div class="sub mono">${esc(i.value)}</div></div></div>`).join('');
 }
 
-loadDashboard();
+loadDashboard().catch(e=>{ const h=$('#platformHint'); if(h) h.textContent='Ошибка загрузки данных: '+e; });
 </script>
 </body>
 </html>
