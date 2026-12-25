@@ -133,12 +133,12 @@ input.search:focus,select.sel:focus{border-color:var(--accent)}
       <div class="card"><h3><span class="dot"></span>Память и диск</h3><div id="resourceBars"></div></div>
       <div class="card"><h3><span class="dot"></span>Сведения о системе</h3><div id="sysInfo"></div></div>
     </div>
-    <div class="hint" style="margin-top:16px"><b>Бесплатный аналог Reg Organizer:</b> управление автозагрузкой, очистка кэша, пакеты и программы, службы, настройки системы и описания приложений с иконками. В Linux используются нативные механизмы (<b>autostart</b>, <b>dpkg/apt</b>, <b>systemd</b>, <b>gsettings</b>), а в Windows — <b>реестр</b>, <b>службы</b> и <b>winget</b>. Операции, требующие прав администратора, выполняются с запросом подтверждения.</div>
+    <div class="hint" style="margin-top:16px"><b>Бесплатный аналог Reg Organizer:</b> управление автозагрузкой, очистка мусора, программы, службы, настройки системы и понятные описания с иконками. <span id="platformHint">Определяем платформу…</span> Операции, требующие прав администратора, выполняются с запросом подтверждения.</div>
   </section>
 
   <!-- AUTOSTART -->
   <section class="page" id="page-autostart">
-    <div class="hint">Управление программами в автозагрузке (XDG Autostart). Отключение системного элемента создаёт локальную копию с флагом <span class="mono">Hidden=true</span> — исходный файл в <span class="mono">/etc/xdg/autostart</span> не изменяется.</div>
+    <div class="hint" id="autostartHint">Управление программами в автозагрузке. В Windows используются записи реестра Run/RunOnce и папка Startup; в Linux — XDG Autostart.</div>
     <div class="toolbar"><input class="search" id="asSearch" placeholder="Поиск по названию, файлу или описанию..."><span class="badge" id="asCount">0</span><button class="btn" id="catalogBtn">🌐 Обновить из интернета</button><span class="badge off" id="catalogStatus">проверка сети...</span></div>
     <div class="card"><div class="list scroll" id="asList"></div></div>
   </section>
@@ -157,21 +157,21 @@ input.search:focus,select.sel:focus{border-color:var(--accent)}
 
   <!-- PACKAGES -->
   <section class="page" id="page-packages">
-    <div class="hint">Список установленных пакетов (<span class="mono">dpkg</span>). Удаление выполняется через <span class="mono">pkexec apt-get remove</span> — при необходимости введите пароль администратора.</div>
+    <div class="hint" id="packagesHint">Список установленных программ. Удаление выполняется штатным пакетным менеджером системы.</div>
     <div class="toolbar"><input class="search" id="pkgSearch" placeholder="Поиск пакета..."><span class="badge" id="pkgCount">0</span></div>
     <div class="card"><div class="list scroll" id="pkgList"></div></div>
   </section>
 
   <!-- SERVICES -->
   <section class="page" id="page-services">
-    <div class="hint">Управление systemd-службами. Остановка/запуск требует прав root через <span class="mono">pkexec</span>. Будьте осторожны с системными службами.</div>
+    <div class="hint" id="servicesHint">Управление системными службами. Будьте осторожны: отключение важных служб может нарушить работу системы.</div>
     <div class="toolbar"><input class="search" id="svcSearch" placeholder="Поиск службы..."><span class="badge" id="svcCount">0</span></div>
     <div class="card"><div class="list scroll" id="svcList"></div></div>
   </section>
 
   <!-- TWEAKS -->
   <section class="page" id="page-tweaks">
-    <div class="hint">Настройки рабочего стола GNOME через <span class="mono">gsettings</span>. Если среда отличная от GNOME, часть параметров может быть недоступна.</div>
+    <div class="hint" id="tweaksHint">Полезные настройки системы. Доступные параметры зависят от платформы.</div>
     <div class="card"><div class="list" id="tweakList"></div></div>
   </section>
 
@@ -202,8 +202,8 @@ const titles = {
   dashboard:['Обзор системы','Бесплатный аналог Reg Organizer'],
   autostart:['Автозагрузка','Программы, запускающиеся при входе в систему'],
   junk:['Очистка мусора','Кэш, миниатюры, корзина и временные файлы'],
-  packages:['Пакеты и удаление','Установленные программы APT / dpkg'],
-  services:['Службы','Системные сервисы systemd'],
+  packages:['Пакеты и программы','Установленные программы / пакеты'],
+  services:['Службы','Системные службы'],
   tweaks:['Настройки системы','Параметры рабочего стола GNOME'],
   env:['Окружение','Переменные текущего сеанса']
 };
@@ -238,27 +238,50 @@ $('#mainRefresh').onclick = () => {
 };
 $('#refreshBtn').onclick = $('#mainRefresh').onclick;
 
+function applyPlatformUI(s){
+  const isWin = /windows/i.test(s.os||'') || /windows/i.test(s.desktop||'') || /windows/i.test(s.kernel||'');
+  window.__isWin = isWin;
+  $('#platformBadge').textContent = isWin ? 'Windows' : 'Linux';
+  $('#platformHint').innerHTML = isWin
+    ? 'В Windows используются <b>реестр</b> (автозагрузка), <b>службы Windows</b>, <b>winget/реестр установленных программ</b> и безопасная очистка пользовательских временных папок.'
+    : 'В Linux используются <b>XDG autostart</b>, <b>dpkg/apt</b>, <b>systemd</b> и <b>gsettings</b>.';
+  const ph = $('#packagesHint'); if(ph) ph.innerHTML = isWin
+    ? 'Список установленных программ (winget / реестр Windows). Удаление выполняется через <span class="mono">winget</span> (если доступен) или через «Параметры Windows».'
+    : 'Список установленных пакетов (<span class="mono">dpkg</span>). Удаление выполняется через <span class="mono">pkexec apt-get remove</span>.';
+  const sh = $('#servicesHint'); if(sh) sh.innerHTML = isWin
+    ? 'Управление службами Windows (<span class="mono">sc</span>). Для системных служб могут потребоваться права администратора.'
+    : 'Управление systemd-службами. Остановка/запуск требует прав root через <span class="mono">pkexec</span>.';
+  const th = $('#tweaksHint'); if(th) th.innerHTML = isWin
+    ? 'Полезные настройки Windows (реестр текущего пользователя). Некоторые изменения применяются после перезапуска Проводника/входа в систему.'
+    : 'Настройки рабочего стола GNOME через <span class="mono">gsettings</span>. Если среда не GNOME, часть параметров может быть недоступна.';
+  const jh = $('#junkHint'); if(jh) jh.innerHTML = isWin
+    ? 'Временные файлы пользователя/Windows, отчёты ошибок и Prefetch. Системные папки очищаются по возможности; часть файлов может быть занята системой.'
+    : 'Файлы кэша, миниатюры, корзина и архивы пакетов. Системный кэш APT очищается через <span class="mono">pkexec</span>.';
+  const ah = $('#autostartHint'); if(ah) ah.innerHTML = isWin
+    ? 'Автозагрузка Windows: записи реестра <span class="mono">HKCU/HKLM ... Run/RunOnce</span> и папка <span class="mono">Startup</span>. Отключение переносит запись в резервную ветку Lin Organizer, чтобы её можно было вернуть.'
+    : 'Управление программами в автозагрузке (XDG Autostart). Отключение системного элемента создаёт локальную копию с <span class="mono">Hidden=true</span>.';
+}
 async function loadDashboard(){
   const s = await api('/api/system');
+  applyPlatformUI(s);
+  const isWin = !!window.__isWin;
   const memUsed = Math.max(0, Number(s.mem_total_mb) - Number(s.mem_avail_mb));
   const memPct = s.mem_total_mb ? Math.round(memUsed/s.mem_total_mb*100) : 0;
-  const diskParts = String(s.disk||'').split(/\s+/);
-  let diskPct = 0, diskInfo = '';
-  if(diskParts.length>4){
-    diskInfo = diskParts[2]+' из '+diskParts[1];
-    diskPct = parseInt(diskParts[4])||0;
-  }
+  const diskParts = String(s.disk||'');
+  let diskPct = 0;
+  // rough parse for linux "XG free of YG (Z%)" or windows "C: ... свободно из ..."
+  const pctM = diskParts.match(/(\d+)%/); if(pctM) diskPct = parseInt(pctM[1]);
   $('#statCards').innerHTML = [
-    card('Операционная система', esc(s.os), esc(s.host+' • '+s.arch)),
-    card('Ядро Linux', esc(s.kernel), 'Аппаратная платформа '+esc(s.arch)),
-    card('Установлено пакетов', esc(s.packages), 'Через dpkg / apt'),
-    card('Время работы', esc(s.uptime), 'С текущей загрузки')
+    card('Операционная система', esc(s.os||'—'), esc((s.host||'')+' • '+(s.arch||''))),
+    card(isWin ? 'Сборка / версия' : 'Ядро Linux', esc(s.kernel||'—'), (isWin?'Платформа ':'Аппаратная платформа ')+esc(s.arch||'')),
+    card(isWin ? 'Установлено программ' : 'Установлено пакетов', esc(s.packages ?? '—'), isWin ? 'winget / реестр' : 'dpkg / apt'),
+    card(isWin ? 'Последняя загрузка' : 'Время работы', esc(s.uptime||'—'), isWin ? 'Сведения о сеансе' : 'С текущей загрузки')
   ].join('');
   $('#resourceBars').innerHTML = `
     <div style="margin-bottom:18px"><div class="kv"><span>Оперативная память</span><span>${fmtSize(memUsed*1048576)} / ${fmtSize(Number(s.mem_total_mb)*1048576)} (${memPct}%)</span></div><div class="bar"><span style="width:${memPct}%"></span></div></div>
-    <div><div class="kv"><span>Диск (/)</span><span>${esc(diskInfo)} (${diskPct}%)</span></div><div class="bar"><span style="width:${diskPct}%;background:linear-gradient(90deg,#f59e0b,#ef4444)"></span></div></div>`;
+    <div><div class="kv"><span>Диск</span><span>${esc(s.disk||'—')}</span></div><div class="bar"><span style="width:${diskPct||Math.min(100,memPct)}%;background:linear-gradient(90deg,#f59e0b,#ef4444)"></span></div></div>`;
   const kv = (k,v)=>`<div class="kv"><span>${esc(k)}</span><span>${esc(v)}</span></div>`;
-  $('#sysInfo').innerHTML = kv('Имя хоста', s.host)+kv('Пользователь', s.user)+kv('Рабочая среда', s.desktop)+kv('Доступно ОЗУ', fmtSize(Number(s.mem_avail_mb)*1048576))+kv('Раздел /', s.disk);
+  $('#sysInfo').innerHTML = kv('Имя хоста', s.host)+kv('Пользователь', s.user)+kv(isWin?'Платформа':'Рабочая среда', s.desktop)+kv('Доступно ОЗУ', fmtSize(Number(s.mem_avail_mb)*1048576))+kv('Диск', s.disk);
 }
 function card(title, value, sub){
   return `<div class="card"><div class="muted" style="font-size:12px;font-weight:600">${title}</div><div class="stat">${value}<small>${sub}</small></div></div>`;
@@ -267,18 +290,23 @@ function card(title, value, sub){
 async function loadAutostart(){
   const items = await api('/api/autostart');
   const q = ($('#asSearch').value||'').toLowerCase();
-  $('#asCount').textContent = items.length+' записей';
-  const filtered = items.filter(i => (i.name+i.exec+i.file+i.desc+i.file_info).toLowerCase().includes(q));
-  $('#asList').innerHTML = filtered.map(i=>`
-    <div class="row"><img class="appicon" src="${esc(i.icon_url)}" alt="" loading="lazy">
-    <div class="info"><div class="title">${esc(i.name)} <span class="badge ${i.enabled?'':'off'}">${i.enabled?'вкл':'выкл'}</span> ${i.system?'<span class="badge warn">системная</span>':''} <span class="badge ${i.source==='wikipedia'?'':'off'}">${i.source==='wikipedia'?'🌐 Wikipedia':i.source==='catalog'?'📚 каталог':'локально'}</span></div>
-    <div class="desc">${esc(i.desc)}</div>
-    <div class="sub">📄 <span class="mono">${esc(i.file)}</span> — ${esc(i.file_info)}</div>
-    <div class="sub mono" style="opacity:.7">Exec: ${esc(i.exec||'—')}</div></div>
-    <div class="right"><label class="toggle"><input type="checkbox" ${i.enabled?'checked':''} data-as="${esc(i.file)}" data-kind="${i.system?'system':'user'}"><span></span></label></div></div>`).join('') || '<div class="muted" style="padding:20px">Ничего не найдено</div>';
-  document.querySelectorAll('[data-as]').forEach(cb=>cb.onchange=async()=>{
+  const list = (items||[]).filter(i => (i.name||'').toLowerCase().includes(q) || (i.exec||'').toLowerCase().includes(q) || (i.path||'').toLowerCase().includes(q));
+  $('#autostartList').innerHTML = list.map(i => {
+    const kind = i.run_key ? ((i.kind||i.hive||'HKCU') + '|' + i.run_key) : (i.system ? 'system':'user');
+    const meta = i.path || i.exec || '';
+    return `<div class="item">
+    <div class="left">
+      <img class="appicon" src="/api/icon?name=${encodeURIComponent(i.icon || i.name)}&label=${encodeURIComponent(i.name)}" alt="" loading="lazy">
+      <div class="appmeta">
+        <div class="title">${esc(i.name)} ${i.system ? '<span class="badge">системный</span>':''} ${i.enabled ? '<span class="badge on">вкл</span>' : '<span class="badge off">выкл</span>'} ${i.source?`<span class="badge">${esc(i.source)}</span>`:''}</div>
+        <div class="desc">${esc(i.desc || 'Описание недоступно')}</div>
+        <div class="meta mono" title="${esc(meta)}">${esc(meta).slice(0,140)}</div>
+      </div>
+    </div>
+    <div class="right"><label class="toggle"><input type="checkbox" ${i.enabled?'checked':''} data-as="${esc(i.file)}" data-kind="${esc(kind)}"><span></span></label></div></div>`;}).join('') || '<div class="muted" style="padding:20px">Ничего не найдено</div>';
+  $$('#autostartList [data-as]').forEach(cb => cb.onchange = async () => {
     const r = await api('/api/autostart/toggle', {name:cb.dataset.as, kind:cb.dataset.kind, enable:cb.checked});
-    toast(r.ok ? 'Автозагрузка обновлена: '+cb.dataset.as : 'Ошибка: '+(r.error||'неизвестно'));
+    notify(r && r.ok ? 'Автозагрузка обновлена' : ('Ошибка: '+((r&&(r.output||r.error))||'не удалось изменить')));
     loadAutostart();
   });
 }
@@ -317,16 +345,17 @@ $('#junkClean').onclick = async()=>{
 
 async function loadPackages(q=''){
   const items = await api('/api/packages/search', {q});
-  $('#pkgCount').textContent = items.length+' пакетов';
-  $('#pkgList').innerHTML = items.slice(0,400).map(i=>`
-    <div class="row"><img class="appicon" src="/api/icon?name=${encodeURIComponent(i.name)}&label=${encodeURIComponent(i.name)}" alt="" loading="lazy"><div class="info"><div class="title">${esc(i.name)} <span class="badge">${esc(i.version)}</span></div><div class="desc">${esc(i.description)}</div><div class="sub mono">Пакет Debian: ${esc(i.name)}.deb • установлен через dpkg/apt</div></div>
-    <div class="right"><span class="muted">${fmtSize(Number(i.size_kb)*1024)}</span><button class="btn sm danger" data-rm="${esc(i.name)}">Удалить</button></div></div>`).join('') || '<div class="muted" style="padding:20px">Пакеты не найдены</div>';
+  $('#pkgCount').textContent = items.length+(window.__isWin?' программ':' пакетов');
+  $('#pkgList').innerHTML = items.slice(0,400).map(i=>{
+    const id = i.id || i.name;
+    return `<div class="row"><img class="appicon" src="/api/icon?name=${encodeURIComponent(i.icon||i.name)}&label=${encodeURIComponent(i.name)}" alt="" loading="lazy"><div class="info"><div class="title">${esc(i.name)} <span class="badge">${esc(i.version||'')}</span> ${i.source?`<span class="badge">${esc(i.source)}</span>`:''}</div><div class="desc">${esc(i.description||'')}</div><div class="sub mono">${window.__isWin ? ('Программа Windows • '+esc(id)) : ('Пакет Debian: '+esc(i.name)+'.deb • установлен через dpkg/apt')}</div></div>
+    <div class="right"><span class="muted">${fmtSize(Number(i.size_kb||0)*1024)}</span><button class="btn sm danger" data-rm="${esc(id).replace(/'/g,'&#39;')}">Удалить</button></div></div>`;}).join('') || '<div class="muted" style="padding:20px">Ничего не найдено</div>';
   document.querySelectorAll('[data-rm]').forEach(b=>b.onclick=async()=>{
     const name = b.dataset.rm;
-    if(!confirm('Удалить пакет '+name+'? Потребуется пароль администратора.')) return;
-    toast('Запрос прав администратора...');
+    if(!confirm('Удалить '+(window.__isWin?'программу':'пакет')+' '+name+'? Потребуется подтверждение.')) return;
+    toast(window.__isWin ? 'Запуск удаления через winget...' : 'Запрос прав администратора...');
     const r = await api('/api/packages/remove', {name});
-    toast((r.ok?'Пакет удалён: ':'Ошибка: ')+name+'\n'+String(r.output||r.error||''));
+    toast((r.ok?'Удалено: ':'Ошибка: ')+name+'\n'+String(r.output||r.error||''));
     loadPackages($('#pkgSearch').value);
   });
 }
@@ -338,11 +367,11 @@ async function loadServices(){
   $('#svcCount').textContent = items.length+' служб';
   const filtered = items.filter(i=>(i.name+i.description).toLowerCase().includes(q));
   $('#svcList').innerHTML = filtered.map(i=>`
-    <div class="row"><img class="appicon" src="/api/icon?name=${encodeURIComponent(i.name)}&label=${encodeURIComponent(i.name)}" alt="" loading="lazy"><div class="info"><div class="title">${esc(i.name)} <span class="badge ${i.active?'':'off'}">${i.active?'active':esc(i.sub)}</span></div><div class="desc">${esc(i.description)}</div><div class="sub mono">systemd-юнит: ${esc(i.name)}.service</div></div>
+    <div class="row"><img class="appicon" src="/api/icon?name=${encodeURIComponent(i.icon||i.name)}&label=${encodeURIComponent(i.display||i.name)}" alt="" loading="lazy"><div class="info"><div class="title">${esc(i.display||i.name)} <span class="badge ${i.active?'':'off'}">${i.active?(window.__isWin?'running':'active'):esc(i.sub)}</span></div><div class="desc">${esc(i.description||'')}</div><div class="sub mono">${window.__isWin ? ('Служба Windows: '+esc(i.name)) : ('systemd-юнит: '+esc(i.name)+'.service')}</div></div>
     <div class="right"><button class="btn sm" data-svc="${esc(i.name)}" data-act="${i.active?'stop':'start'}">${i.active?'Остановить':'Запустить'}</button><button class="btn sm" data-svc="${esc(i.name)}" data-act="restart">↻</button></div></div>`).join('') || '<div class="muted" style="padding:20px">Службы не найдены</div>';
   document.querySelectorAll('[data-svc]').forEach(b=>b.onclick=async()=>{
-    if(!confirm((b.dataset.act==='stop'?'Остановить':'Запустить/перезапустить')+' службу '+b.dataset.svc+'? Потребуется пароль администратора.')) return;
-    toast('Запрос прав администратора...');
+    if(!confirm((b.dataset.act==='stop'?'Остановить':'Запустить/перезапустить')+' службу '+b.dataset.svc+'? '+(window.__isWin?'Могут потребоваться права администратора.':'Потребуется пароль администратора.'))) return;
+    toast(window.__isWin?'Выполнение команды sc...':'Запрос прав администратора...');
     const r = await api('/api/services/action', {name:b.dataset.svc, action:b.dataset.act});
     toast((r.ok?'Готово':'Ошибка')+': '+String(r.output||r.error||''));
     loadServices();
@@ -360,7 +389,7 @@ async function loadTweaks(){
     } else {
       ctrl = `<input class="search" style="min-width:160px;width:190px;padding:6px 10px" value="${esc(i.value.replace(/^'|'$/g,''))}" data-tw-schema="${esc(i.schema)}" data-tw-key="${esc(i.key)}" data-tw-kind="str">`;
     }
-    return `<div class="row"><div class="info"><div class="title">${esc(i.title)}</div><div class="sub mono">${esc(i.schema)} ${esc(i.key)}</div></div><div class="right">${ctrl}</div></div>`;
+    return `<div class="row"><div class="info"><div class="title">${esc(i.title)}</div><div class="desc">${esc(i.desc||'')}</div><div class="sub mono">${esc(i.schema)} ${esc(i.key)}</div></div><div class="right">${ctrl}</div></div>`;
   }).join('');
   document.querySelectorAll('[data-tw-schema]').forEach(el=>{
     const apply = async(val)=>{

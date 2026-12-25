@@ -35,16 +35,17 @@ fn main() {
     println!("{} running at {}", APP_NAME, url);
     println!("Press Ctrl+C to stop.");
 
-    // Self-installer mode (Windows): copy to %LOCALAPPDATA% and create shortcuts
+    // Self-installer mode (Windows): copy to %LOCALAPPDATA% and create shortcuts, then exit.
     #[cfg(windows)]
     {
         let setup_named = std::env::current_exe()
             .ok()
             .and_then(|p| p.file_name().map(|n| n.to_string_lossy().to_lowercase()))
-            .map(|n| n.contains("setup") || n.contains("install"))
+            .map(|n| n.contains("setup") || n.contains("installer"))
             .unwrap_or(false);
-        if setup_named || std::env::args().any(|a| a == "--install") {
-            win_install(&url);
+        if setup_named || std::env::args().any(|a| a == "--install" || a == "/install" || a == "/S") {
+            win::install_self();
+            return;
         }
     }
 
@@ -822,27 +823,3 @@ fn tweak_set(schema: &str, key: &str, value: &str) -> String {
 
 const INDEX_HTML: &str = include_str!("index.html");
 
-#[cfg(windows)]
-fn win_install(url: &str) {
-    let local = std::env::var("LOCALAPPDATA").unwrap_or_else(|_| "C:\\Temp".into());
-    let dir = PathBuf::from(&local).join("LinOrganizer");
-    let _ = fs::create_dir_all(&dir);
-    let target = dir.join("lin-organizer.exe");
-    let exe = std::env::current_exe().unwrap_or_default();
-    if exe != target {
-        if let Err(e) = fs::copy(&exe, &target) {
-            eprintln!("Copy failed: {}", e);
-            return;
-        }
-    }
-    let script = format!(
-        "$s=(New-Object -ComObject WScript.Shell).CreateShortcut('{0}\\Lin Organizer.lnk'); $s.TargetPath='{1}'; $s.Save(); $d=(New-Object -ComObject WScript.Shell).CreateShortcut('{2}\\Lin Organizer.lnk'); $d.TargetPath='{1}'; $d.Save(); New-Item -Path 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\LinOrganizer' -Force | Out-Null; Set-ItemProperty -Path 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\LinOrganizer' -Name DisplayName -Value 'Lin Organizer'; Set-ItemProperty -Path 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\LinOrganizer' -Name UninstallString -Value 'powershell -Command \"Remove-Item -Recurse -Force ''{0}''; Remove-Item -Recurse -Force ''{3}''\"'",
-        dir.join("..").join("Microsoft\\Windows\\Start Menu\\Programs").display(),
-        target.display(),
-        std::env::var("USERPROFILE").unwrap_or_default() + "\\Desktop",
-        dir.display()
-    );
-    let _ = Command::new("powershell").args(["-NoProfile", "-Command", &script]).status();
-    println!("Lin Organizer установлен: {}", target.display());
-    let _ = Command::new("cmd").args(["/C", "start", "", url]).spawn();
-}
