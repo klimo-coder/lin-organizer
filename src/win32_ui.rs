@@ -162,9 +162,9 @@ const NAV: [(&str, &str, &str); 11] = [
     ("system-run", "Процессы", "Диспетчер процессов"),
 ];
 const TOOLS: [(i32, &str, i32, &[usize]); 22] = [
-    (210, "", 200, &[1, 3, 4, 6]),
-    (211, "Найти", 72, &[1, 3, 4, 6]),
-    (212, "Обновить", 88, &[0, 1, 2, 3, 4, 5, 6]),
+    (210, "", 200, &[1, 3, 4, 6, 8]),
+    (211, "Найти", 72, &[1, 3, 4, 6, 8]),
+    (212, "Обновить", 88, &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]),
     (213, "Обновить каталог", 140, &[0, 1, 2, 3, 4, 5, 6]),
     (214, "Сканировать", 105, &[2]),
     (215, "Очистить выбранное", 160, &[2]),
@@ -253,7 +253,7 @@ fn mk(hwnd: HWND, cls: &str, txt: &str, id: i32, style: u32, ex: u32, font: HFON
 fn create_controls(s: &mut State) {
     let h = s.hwnd; let f = s.font;
     s.brand = mk(h, "STATIC", "Lin Organizer\nбесплатный аналог Reg Organizer", 90, 0, 0, f);
-    for i in 0..8 {
+    for i in 0..11 {
         s.nav[i] = mk(h, "BUTTON", NAV[i].1, ID_NAV0 + i as i32, BS_OWNERDRAW | WS_TABSTOP, 0, f);
         s.nav_icons[i] = nav_icon(NAV[i].0);
     }
@@ -481,7 +481,7 @@ fn render(s: &mut State) {
 
 fn toggle_row(s: &mut State, item: i32) {
     let Some(r) = row_at(s, item) else { return; };
-    let (id, kind, badge, enabled) = (r.id.clone(), r.kind.clone(), r.badge.clone(), r.enabled);
+    let (id, kind, badge, enabled, desc) = (r.id.clone(), r.kind.clone(), r.badge.clone(), r.enabled, r.desc.clone());
     match kind.as_str() {
         "toggle" => {
             let arg = format!("{}|{}", if enabled { "0" } else { "1" }, kind);
@@ -492,6 +492,12 @@ fn toggle_row(s: &mut State, item: i32) {
         "tweak_bool" => {
             let msg = act_msg("tweak_set", &id, if enabled { "false" } else { "true" });
             message(s, &msg); render(s);
+        }
+        "registry_set" => {
+            s.pending_id = id;
+            set_text(s.value, &desc);
+            message(s, "Измените значение и нажмите «Применить»");
+            layout(s);
         }
         "tweak_str" => {
             s.pending_id = id;
@@ -528,9 +534,14 @@ fn clean_selected(s: &mut State) {
 fn apply_tweak(s: &mut State) {
     if s.pending_id.is_empty() { return; }
     let v = get_text(s.value).trim().to_string();
-    let arg = if v.eq_ignore_ascii_case("true") || v.eq_ignore_ascii_case("false") { v }
-              else { format!("'{}'", v.replace('\'', "")) };
-    let msg = act_msg("tweak_set", &s.pending_id, &arg);
+    let (action, arg) = if s.page == 8 {
+        ("registry_set", v.clone())
+    } else {
+        let a = if v.eq_ignore_ascii_case("true") || v.eq_ignore_ascii_case("false") { v }
+                else { format!("'{}'", v.replace('\'', "")) };
+        ("tweak_set", a)
+    };
+    let msg = act_msg(action, &s.pending_id, &arg);
     s.pending_id.clear();
     message(s, &msg); render(s);
 }
