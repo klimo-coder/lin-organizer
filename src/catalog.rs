@@ -314,3 +314,10 @@ pub fn refresh(entries: &[(String, String)]) -> (usize, usize) {
     }
     (ok_desc, ok_icon)
 }
+
+/// Краткая сводка состояния кэша каталога (описания, иконки, доступность сети).
+pub fn status() -> (usize, usize, bool) {
+    let d = load_wiki_cache().len();
+    let i = fs::read_dir(cache_dir().join("icons")).map(|e| e.flatten().count()).unwrap_or(0);
+    (d, i, online_ok())
+}

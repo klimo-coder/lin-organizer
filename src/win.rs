@@ -557,3 +557,23 @@ New-ItemProperty -Path $k -Name NoRepair -Value 1 -PropertyType DWord -Force | O
         eprintln!("Ошибка установки: {}", out);
     }
 }
+
+// ---------- Антивирус: встроенный Microsoft Defender (бесплатно, без рекламы) ----------
+pub fn antivirus_status() -> String {
+    let out = ps("Get-MpComputerStatus | Select-Object AntivirusEnabled,RealTimeProtectionEnabled,AntivirusSignatureLastUpdated,QuickScanAge,FullScanAge | Format-List | Out-String");
+    json_obj(vec![("installed".into(), "true".into()), ("engine".into(), jstr("Microsoft Defender")),
+        ("output".into(), jstr(&format!("Microsoft Defender (встроен в Windows, без рекламы)\n{}", out.trim())))])
+}
+
+pub fn antivirus_scan(kind: &str) -> String {
+    let t = if kind == "full" { "FullScan" } else { "QuickScan" };
+    let out = ps(&format!("try {{ Start-MpScan -ScanType {} -ErrorAction Stop; 'OK' }} catch {{ 'ERR: ' + $_.Exception.Message }}", t));
+    json_obj(vec![("ok".into(), if out.contains("OK") {"true"} else {"false"}.into()),
+        ("output".into(), jstr(&format!("Проверка Defender ({}):\n{}", t, out.trim())))])
+}
+
+pub fn antivirus_update() -> String {
+    let out = ps("try { Update-MpSignatures -ErrorAction Stop; 'OK' } catch { 'ERR: ' + $_.Exception.Message }");
+    json_obj(vec![("ok".into(), if out.contains("OK") {"true"} else {"false"}.into()),
+        ("output".into(), jstr(&format!("Обновление баз Defender:\n{}", out.trim())))])
+}

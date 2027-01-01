@@ -16,6 +16,11 @@ rustc -O \
   -C link-arg=-L/lib/x86_64-linux-gnu \
   -C link-arg=-L"$(pwd)/lib" \
   -C link-arg=-lc \
+  -C link-arg=-lgtk-3 \
+  -C link-arg=-lgdk-3 \
+  -C link-arg=-lgdk_pixbuf-2.0 \
+  -C link-arg=-lgobject-2.0 \
+  -C link-arg=-lglib-2.0 \
   -C link-arg=/usr/lib/x86_64-linux-gnu/crtn.o \
   -L native=/usr/lib/x86_64-linux-gnu \
   -L native="$(pwd)/lib" \

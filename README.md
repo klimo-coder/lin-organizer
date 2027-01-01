@@ -1,44 +1,42 @@
-# Lin Organizer 1.1.0
+# Lin Organizer 2.0.0
 
-Минимальный бесплатный аналог **Reg Organizer** на чистом Bash. Без браузера, без компиляции, без фоновых служб и без нагрузки на компьютер.
+Бесплатный аналог **Reg Organizer** — нативное графическое приложение на чистом Rust (GTK3 в Linux, Win32 в Windows), **без браузера**, без Python, без фоновых служб и без рекламы.
 
-## Что умеет
+## Разделы
 
-- **Обзор системы**: ОС, ядро, среда, аптайм, ОЗУ, диск, число пакетов.
-- **Автозагрузка**: список `.desktop`, включение/отключение через локальную копию в `~/.config/autostart` (системные файлы не трогаются).
-- **Полное удаление программ в Ubuntu**: `apt-get purge` + `autoremove`, остатки конфигов `dpkg --purge`, а также `snap remove` и `flatpak uninstall`. Перед удалением — подтверждение и запрос прав через `pkexec`.
-- **Очистка мусора**: миниатюры, кэш приложений, корзина, недавние файлы, кэш APT.
-- **Службы**: просмотр и запуск/остановка/перезапуск через `systemctl`.
-- **Настройки GNOME**: несколько простых переключателей `gsettings`.
-- **Окружение**: переменные текущего сеанса.
+| Раздел | Linux | Windows |
+|---|---|---|
+| Обзор системы | ОС, ядро, ОЗУ, диск, пакеты, аптайм | ОС, сборка, ОЗУ, диск, программы |
+| Автозагрузка | XDG Autostart с резервной копией | `HKCU/HKLM Run/RunOnce` + `Startup` |
+| Очистка мусора | кэш, миниатюры, корзина, APT | `%TEMP%`, `Windows\Temp`, WER, Prefetch |
+| Программы и пакеты | **полное удаление**: `apt purge` + `autoremove`, остатки `dpkg --purge`, `snap remove --purge`, `flatpak uninstall` | **полное удаление**: `winget`, деинсталлятор из реестра, остатки |
+| Службы | `systemctl` через `pkexec` | `sc` с запросом UAC |
+| Настройки системы | `gsettings` (GNOME) | реестр Проводника/тем |
+| Окружение | переменные сеанса | переменные сеанса |
+| Антивирус | **ClamAV** по требованию (бесплатный, без рекламы и фоновых процессов) | **Microsoft Defender** (встроенный, бесплатный, без рекламы) |
+
+Иконки и описания программ загружаются из Wikipedia/Iconify с кэшем и автономным режимом.
 
 ## Установка
 
 ### Ubuntu / Debian
-
 ```bash
-sudo dpkg -i lin-organizer_1.1.0_all.deb
+sudo dpkg -i lin-organizer_2.0.0_amd64.deb
 lin-organizer
 ```
-
-Или без пакета:
-
-```bash
-cp lin-organizer.sh ~/.local/bin/lin-organizer
-chmod +x ~/.local/bin/lin-organizer
-lin-organizer
-```
-
-Требуется `zenity` (`sudo apt install zenity` — уже стоит в Ubuntu).
+Или портативный архив: `tar -xzf lin-organizer-2.0.0-linux-x86_64.tar.gz && ./lin-organizer`.
+GTK3 подгружается динамически (`libgtk-3.so.0`), никаких dev-пакетов не требуется.
 
 ### Windows
+- `LinOrganizer-2.0.0-winx64-Setup.exe` / `winx86-Setup.exe` — установка с ярлыками и пунктом удаления;
+- `*-portable.exe` и `*.zip` — запуск без установки.
 
-Распакуйте `LinOrganizer-1.1.0-win.zip`, установите [Git for Windows](https://git-scm.com/download/win) и запустите `Install.bat` (создаёт ярлык) или `bash lin-organizer.sh`. Окна рисует встроенный PowerShell (WinForms), удаление программ — через `winget`.
+### Антивирус
+- Windows: Microsoft Defender уже встроен, дополнительно ничего ставить не нужно.
+- Linux: для проверки установите бесплатный ClamAV: `sudo apt install clamav && sudo freshclam`. Проверка запускается только по кнопке, фоновых процессов нет.
 
-## Проверка без изменений
-
+### Проверка без изменений
 ```bash
-bash lin-organizer.sh --check
+lin-organizer --check
 ```
-
-Показывает сведения о системе и ничего не изменяет.
+Выводит данные о системе и ничего не изменяет.
