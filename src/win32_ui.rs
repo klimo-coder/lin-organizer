@@ -148,7 +148,7 @@ fn send(h: HWND, m: UINT, wp: usize, lp: isize) -> LRESULT {
 }
 fn state_img(on: bool) -> u32 { if on { 0x2000 } else { 0x1000 } }
 
-const NAV: [(&str, &str, &str); 8] = [
+const NAV: [(&str, &str, &str); 11] = [
     ("computer", "Обзор системы", "Бесплатный аналог Reg Organizer — нативное приложение"),
     ("preferences-desktop", "Автозагрузка", "Программы, запускающиеся при входе в систему"),
     ("user-trash", "Очистка мусора", "Кэш, миниатюры, корзина и временные файлы"),
@@ -157,8 +157,11 @@ const NAV: [(&str, &str, &str); 8] = [
     ("preferences-system", "Настройки системы", "Параметры Проводника и оформления Windows"),
     ("utilities-terminal", "Окружение", "Переменные текущего сеанса"),
     ("security-high", "Антивирус", "Встроенный антивирус без рекламы и внешних программ"),
+    ("preferences-system", "Реестр и настройки", "Просмотр/правка, экспорт и импорт, битые ссылки"),
+    ("edit-copy", "Файлы: дубликаты", "Поиск копий и крупных файлов"),
+    ("system-run", "Процессы", "Диспетчер процессов"),
 ];
-const TOOLS: [(i32, &str, i32, &[usize]); 15] = [
+const TOOLS: [(i32, &str, i32, &[usize]); 22] = [
     (210, "", 200, &[1, 3, 4, 6]),
     (211, "Найти", 72, &[1, 3, 4, 6]),
     (212, "Обновить", 88, &[0, 1, 2, 3, 4, 5, 6]),
@@ -174,12 +177,15 @@ const TOOLS: [(i32, &str, i32, &[usize]); 15] = [
     (222, "Быстрая проверка", 155, &[7]),
     (223, "Полная проверка", 125, &[7]),
     (224, "Обновить базы", 120, &[7]),
+    (226, "", 260, &[8, 9]),
+    (227, "Экспорт", 85, &[8]), (228, "Импорт", 85, &[8]), (229, "Проверить ссылки", 135, &[8]),
+    (230, "Сканировать", 105, &[9]), (231, "Удалить копии", 120, &[9]), (232, "Завершить", 100, &[10]),
 ];
 
 struct State {
     hwnd: HWND, list: HWND, status: HWND, brand: HWND,
     title: HWND, subtitle: HWND, value: HWND,
-    nav: [HWND; 8], nav_icons: [HICON; 8],
+    nav: [HWND; 11], nav_icons: [HICON; 11],
     bar_mem: HWND, bar_disk: HWND, lbl_mem: HWND, lbl_disk: HWND,
     il: *mut c_void, font: HFONT, br_side: HBRUSH, br_sel: HBRUSH,
     icons: Vec<(String, i32)>,
@@ -255,7 +261,7 @@ fn create_controls(s: &mut State) {
     s.title = mk(h, "STATIC", NAV[0].1, 200, 0, 0, f);
     s.subtitle = mk(h, "STATIC", NAV[0].2, 201, 0, 0, f);
     for &(id, txt, _, _) in &TOOLS {
-        let cls = if id == 210 || id == 221 { "EDIT" } else { "BUTTON" };
+        let cls = if id == 210 || id == 221 || id == 226 { "EDIT" } else { "BUTTON" };
         let sty = if cls == "EDIT" { WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL } else { WS_TABSTOP };
         let ex = if cls == "EDIT" { WS_EX_CLIENTEDGE } else { 0 };
         mk(h, cls, txt, id, sty, ex, f);
@@ -289,8 +295,8 @@ fn layout(s: &mut State) {
         if !h.is_null() { unsafe { MoveWindow(h, x, y, w.max(1), ht.max(1), 1) }; }
     };
     mv(s.brand, 10, 12, 200, 50);
-    for i in 0..8 { mv(s.nav[i], 10, 68 + (i as i32) * 42, 200, 36); }
-    mv(dlg(s.hwnd, ID_CATALOG), 10, 416, 200, 34);
+    for i in 0..11 { mv(s.nav[i], 10, 60 + (i as i32) * 36, 200, 32); }
+    mv(dlg(s.hwnd, ID_CATALOG), 10, 468, 200, 34);
     mv(s.title, cx, 10, avail, 30);
     mv(s.subtitle, cx, 40, avail, 20);
     let mut tx = cx; let mut ty = 68;
@@ -458,9 +464,15 @@ fn render(s: &mut State) {
         4 => model::services(),
         5 => model::tweaks(),
         7 => model::antivirus(),
+        8 => model::registry(&get_text(dlg(s.hwnd, 210))),
+        9 => {
+            let dir = get_text(dlg(s.hwnd, 226));
+            model::file_scan(if dir.trim().is_empty() { "." } else { &dir })
+        }
+        10 => model::processes(),
         _ => model::env(),
     };
-    let q = match page { 1 | 4 | 6 => search.as_str(), _ => "" };
+    let q = match page { 1 | 4 | 6 | 8 => search.as_str(), _ => "" };
     fill_list(s, &rows, q, page == 2);
     s.rows = rows;
     layout(s);
@@ -528,12 +540,12 @@ fn catalog_refresh(s: &mut State) {
     message(s, &msg); render(s);
 }
 fn on_command(s: &mut State, id: i32, code: u32) {
-    if (100..=107).contains(&id) && code == BN_CLICKED {
+    if (100..=110).contains(&id) && code == BN_CLICKED {
         s.page = (id - ID_NAV0) as usize;
         s.pending_id.clear(); s.msg.clear();
         render(s); return;
     }
-    if code == EN_CHANGE && id == 210 && matches!(s.page, 1 | 3 | 4 | 6) {
+    if code == EN_CHANGE && id == 210 && matches!(s.page, 1 | 3 | 4 | 6 | 8) {
         let q = get_text(dlg(s.hwnd, 210));
         let rows = s.rows.clone();
         fill_list(s, &rows, if s.page == 3 { "" } else { &q }, false);
@@ -554,6 +566,18 @@ fn on_command(s: &mut State, id: i32, code: u32) {
         222 => { let m = act_msg("antivirus_scan", "", "quick"); message(s, &m); render(s); }
         223 => { let m = act_msg("antivirus_scan", "", "full"); message(s, &m); render(s); }
         224 => { let m = act_msg("antivirus_update", "", ""); message(s, &m); render(s); }
+        227 => { let p = get_text(dlg(s.hwnd, 226)); let m = act_msg("registry_export", "", &p); message(s, &m); }
+        228 => { if confirm(s.hwnd, "Восстановить реестр/настройки из файла?") { let p = get_text(dlg(s.hwnd, 226)); let m = act_msg("registry_import", "", &p); message(s, &m); render(s); } }
+        229 => { let m = act_msg("reg_check", "", ""); message(s, &m); render(s); }
+        230 => { render(s); message(s, "Поиск дубликатов завершён"); }
+        231 => {
+            let keys = checked_keys(s);
+            if keys.is_empty() { message(s, "Выберите лишние копии"); }
+            else if confirm(s.hwnd, &format!("Удалить {} копий? Оригиналы останутся.", keys.len())) {
+                let m = act_msg("files_delete", &keys.join(","), ""); message(s, &m); render(s);
+            }
+        }
+        232 => { if let Some((_, r)) = selected(s) { if confirm(s.hwnd, &format!("Завершить процесс {}?", r.id)) { let m = act_msg("process_kill", &r.id, ""); message(s, &m); render(s); } } }
         _ => {}
     }
 }
@@ -578,7 +602,7 @@ fn on_draw_item(lp: LPARAM) {
     let di = lp as *const DRAWITEMSTRUCT;
     if di.is_null() || unsafe { (*di).CtlType } != 1 { return; }
     let id = unsafe { (*di).CtlID } as i32;
-    if !(100..=107).contains(&id) { return; }
+    if !(100..=110).contains(&id) { return; }
     let i = (id - ID_NAV0) as usize;
     let s = match st() { Some(s) => s, None => return };
     let hdc = unsafe { (*di).hDC };
@@ -643,7 +667,7 @@ pub fn run() {
         let mut s = Box::new(State {
             hwnd: null_mut(), list: null_mut(), status: null_mut(), brand: null_mut(),
             title: null_mut(), subtitle: null_mut(), value: null_mut(),
-            nav: [null_mut(); 8], nav_icons: [null_mut(); 8],
+            nav: [null_mut(); 11], nav_icons: [null_mut(); 11],
             bar_mem: null_mut(), bar_disk: null_mut(), lbl_mem: null_mut(), lbl_disk: null_mut(),
             il: ImageList_Create(16, 16, ILC_COLOR32 | ILC_MASK, 8, 16),
             font: CreateFontW(-14, 0, 0, 0, 400, 0, 0, 0, 204, 0, 0, 5, 0, w("Segoe UI").as_ptr()),

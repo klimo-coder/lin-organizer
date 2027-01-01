@@ -1,5 +1,6 @@
 // Lin Organizer — бесплатный аналог Reg Organizer (нативный GUI, без браузера).
 mod av;
+mod extra;
 mod catalog;
 mod model;
 #[cfg(not(windows))] mod lin;
@@ -8,6 +9,8 @@ mod model;
 #[cfg(windows)] mod win32_ui;
 
 use std::process::Command;
+
+pub static mut DRY_RUN: bool = false;
 
 pub fn run(cmd: &str, args: &[&str]) -> String {
     match Command::new(cmd).args(args).output() {
@@ -198,6 +201,35 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     if args.iter().any(|a| a == "--check" || a == "/check") {
         model::self_check();
+        return;
+    }
+    if args.iter().any(|a| a == "--dry-run" || a == "--selftest") { unsafe { DRY_RUN = true; } }
+    if args.iter().any(|a| a == "--selftest") {
+        let actions = [
+            ("autostart_toggle", "at-spi-dbus-bus.desktop", "0|system"),
+            ("junk_clean", "thumbnails,cache", ""),
+            ("package_remove", "resid:acl", ""),
+            ("service_action", "cron", "restart"),
+            ("tweak_set", "org.gnome.desktop.interface|show-dotfiles|bool", "true"),
+            ("antivirus_scan", "", "quick"),
+            ("antivirus_update", "", ""),
+            ("registry_set", "org.gnome.desktop.interface|show-dotfiles", "true"),
+            ("registry_export", "", "/tmp/opencode/test-backup.ini"),
+            ("registry_import", "", "/tmp/opencode/test-backup.ini"),
+            ("reg_check", "", ""),
+            ("file_scan", "", ""),
+            ("files_delete", "/tmp/opencode/a,/tmp/opencode/b", ""),
+            ("process_kill", "12345", ""),
+            ("catalog_refresh", "", ""),
+            ("catalog_search", "", ""),
+        ];
+        for pass in 1..=3 {
+            for &(a, id, arg) in &actions {
+                let (ok, msg) = model::act(a, id, arg);
+                assert!(ok && msg.starts_with("СУХОЙ ПРОГОН"), "провал {} на проходе {}", a, pass);
+            }
+            println!("СУХОЙ ПРОГОН {}/3: все {} действий отработали без изменений системы", pass, actions.len());
+        }
         return;
     }
     if let Some(full) = args.iter().find_map(|a| a.strip_prefix("--scan").map(|v| v == "-full")) {

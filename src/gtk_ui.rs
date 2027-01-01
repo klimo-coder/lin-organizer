@@ -282,16 +282,17 @@ struct Action {
     action: String,
     id: String,
     arg: String,
+    widget: *mut GtkWidget,
 }
 
 struct Ctx {
     win: *mut GtkWidget,
     notebook: *mut GtkWidget,
-    nav: [*mut GtkWidget; 8],
-    pages: [*mut GtkWidget; 8],
-    list_box: [*mut GtkWidget; 8],
-    children: [Vec<*mut GtkWidget>; 8],
-    search: [*mut GtkWidget; 3], // autostart, packages, services
+    nav: [*mut GtkWidget; 11],
+    pages: [*mut GtkWidget; 11],
+    list_box: [*mut GtkWidget; 11],
+    children: [Vec<*mut GtkWidget>; 11],
+    search: [*mut GtkWidget; 4], // autostart, packages, services
     status: *mut GtkWidget,
     title: *mut GtkWidget,
     subtitle: *mut GtkWidget,
@@ -306,6 +307,12 @@ struct Ctx {
     nav_updating: bool,
     fullscreen: bool,
     fs_btn: *mut GtkWidget,
+    path_entry: *mut GtkWidget,
+    reg_export: *mut GtkWidget,
+    reg_import: *mut GtkWidget,
+    reg_check: *mut GtkWidget,
+    file_scan_btn: *mut GtkWidget,
+    file_del_btn: *mut GtkWidget,
 }
 
 impl Ctx {
@@ -412,7 +419,7 @@ fn row_box(icon: &str, title: &str, desc: &str, meta: &str, badge: &str, control
 }
 
 fn action_data(ctx: *mut Ctx, action: &str, id: &str, arg: &str) -> gpointer {
-    Box::into_raw(Box::new(Action { ctx, action: action.into(), id: id.into(), arg: arg.into() })) as gpointer
+    Box::into_raw(Box::new(Action { ctx, action: action.into(), id: id.into(), arg: arg.into(), widget: ptr::null_mut() })) as gpointer
 }
 
 extern "C" fn on_destroy(_w: *mut GtkWidget, _d: gpointer) { unsafe { (api().gtk_main_quit)(); } }
@@ -420,10 +427,10 @@ extern "C" fn on_destroy(_w: *mut GtkWidget, _d: gpointer) { unsafe { (api().gtk
 extern "C" fn on_nav(b: *mut GtkWidget, data: gpointer) {
     let ctx = unsafe { &mut *(data as *mut Ctx) };
     if ctx.nav_updating { return; }
-    for i in 0..8 {
+    for i in 0..11 {
         if ctx.nav[i] == b {
             ctx.nav_updating = true;
-            for j in 0..8 {
+            for j in 0..11 {
                 if j != i { unsafe { (api().gtk_toggle_button_set_active)(ctx.nav[j], 0); } }
             }
             unsafe { (api().gtk_toggle_button_set_active)(ctx.nav[i], 1); }
@@ -446,7 +453,7 @@ extern "C" fn on_refresh(_b: *mut GtkWidget, data: gpointer) {
 extern "C" fn on_search(_e: *mut GtkWidget, data: gpointer) {
     let ctx = unsafe { &mut *(data as *mut Ctx) };
     let page = ctx.current;
-    if page == 1 || page == 3 || page == 4 { render(ctx, page); }
+    if page == 1 || page == 3 || page == 4 || page == 8 { render(ctx, page); }
 }
 
 fn handle_action(a: &Action, b: *mut GtkWidget) {
@@ -506,6 +513,47 @@ fn handle_action(a: &Action, b: *mut GtkWidget) {
             let (ok, msg) = crate::model::act("catalog_refresh", "", "");
             ctx.message(&format!("{}: {}", if ok { "Каталог обновлён" } else { "Ошибка" }, msg));
             render(ctx, ctx.current);
+        }
+        "reg_set" => {
+            let val = if !a.widget.is_null() {
+                unsafe { std::ffi::CStr::from_ptr((api().gtk_entry_get_text)(a.widget)).to_string_lossy().to_string() }
+            } else { a.arg.clone() };
+            let (ok, msg) = crate::extra::registry_set(&a.id, &val);
+            ctx.message(&format!("{}: {}", if ok { "Готово" } else { "Ошибка" }, msg));
+            render(ctx, 8);
+        }
+        "reg_export" => {
+            let path = unsafe { std::ffi::CStr::from_ptr((api().gtk_entry_get_text)(ctx.path_entry)).to_string_lossy().to_string() };
+            let (ok, msg) = crate::extra::registry_export(&path);
+            ctx.message(&format!("{}: {}", if ok { "Сохранено" } else { "Ошибка" }, msg));
+        }
+        "reg_import" => {
+            if !ctx.confirm("Восстановить настройки/реестр из файла? Текущие значения будут перезаписаны.") { return; }
+            let path = unsafe { std::ffi::CStr::from_ptr((api().gtk_entry_get_text)(ctx.path_entry)).to_string_lossy().to_string() };
+            let (ok, msg) = crate::extra::registry_import(&path);
+            ctx.message(&format!("{}: {}", if ok { "Восстановлено" } else { "Ошибка" }, msg));
+            render(ctx, 8);
+        }
+        "reg_check" => {
+            let rows = crate::model::broken_links();
+            ctx.message(if rows.is_empty() { "Битых ссылок не найдено" } else { "Найдены битые ссылки — см. список" });
+            render(ctx, 8);
+        }
+        "file_scan" => { render(ctx, 9); ctx.message("Поиск дубликатов и крупных файлов завершён"); }
+        "files_delete" => {
+            let mut keys: Vec<String> = Vec::new();
+            for &w in &ctx.children[9] { if let Some(k) = check_key(w) { if check_active(w) { keys.push(k); } } }
+            if keys.is_empty() { ctx.message("Выберите лишние копии"); return; }
+            if !ctx.confirm(&format!("Удалить {} выбранных копий? Оригиналы останутся.", keys.len())) { return; }
+            let (ok, msg) = crate::extra::delete_files(&keys.join(","));
+            ctx.message(&format!("{}: {}", if ok { "Готово" } else { "Ошибка" }, msg));
+            render(ctx, 9);
+        }
+        "process_kill" => {
+            if !ctx.confirm(&format!("Завершить процесс PID {}?", a.id)) { return; }
+            let (ok, msg) = crate::extra::process_kill(&a.id);
+            ctx.message(&format!("{}: {}", if ok { "Готово" } else { "Ошибка" }, msg));
+            render(ctx, 10);
         }
         "fullscreen" => {
             ctx.fullscreen = !ctx.fullscreen;
@@ -682,6 +730,24 @@ fn render_list(ctx: &mut Ctx, page: usize, rows: Vec<crate::model::Row>, filter:
                     Some(sw)
                 }
             }
+            "registry_set" => {
+                let h = unsafe { (api().gtk_box_new)(GTK_ORIENTATION_HORIZONTAL, 6) };
+                let e = unsafe { (api().gtk_entry_new)() };
+                unsafe { (api().gtk_entry_set_text)(e, cs(&r.desc).as_ptr()); (api().gtk_box_pack_start)(h, e, 0, 0, 0); }
+                let val = unsafe { std::ffi::CStr::from_ptr((api().gtk_entry_get_text)(e)).to_string_lossy().to_string() };
+                let a = Box::into_raw(Box::new(Action { ctx: ctx as *mut Ctx, action: "reg_set".into(), id: r.id.clone(), arg: val, widget: ptr::null_mut() })) as gpointer;
+                connect(e as gpointer, "activate", on_action as *const c_void, a);
+                let b = btn("Применить", "btn");
+                let a2 = Box::into_raw(Box::new(Action { ctx: ctx as *mut Ctx, action: "reg_set".into(), id: r.id.clone(), arg: String::new(), widget: e })) as gpointer;
+                connect(b as gpointer, "clicked", on_action as *const c_void, a2);
+                unsafe { (api().gtk_box_pack_start)(h, b, 0, 0, 0); }
+                Some(h)
+            }
+            "process" => {
+                let b = btn("Завершить", "btn danger");
+                attach_action(b, ctx, "process_kill", &r.id, "");
+                Some(b)
+            }
             "tweak_str" => {
                 let h = unsafe { (api().gtk_box_new)(GTK_ORIENTATION_HORIZONTAL, 6) };
                 let e = unsafe { (api().gtk_entry_new)() };
@@ -690,7 +756,7 @@ fn render_list(ctx: &mut Ctx, page: usize, rows: Vec<crate::model::Row>, filter:
                 let b = btn("Применить", "btn");
                 let arg = unsafe { std::ffi::CStr::from_ptr((api().gtk_entry_get_text)(e)).to_string_lossy().to_string() };
                 // значение читается в момент нажатия через charge callback ниже
-                let a = Box::into_raw(Box::new(Action { ctx: ctx as *mut Ctx, action: "tweak_str".into(), id: parts.get(0).copied().unwrap_or("").to_string() + "|" + parts.get(1).copied().unwrap_or("") + "|str", arg })) as gpointer;
+                let a = Box::into_raw(Box::new(Action { ctx: ctx as *mut Ctx, widget: ptr::null_mut(), action: "tweak_str".into(), id: parts.get(0).copied().unwrap_or("").to_string() + "|" + parts.get(1).copied().unwrap_or("") + "|str", arg })) as gpointer;
                 connect(b as gpointer, "clicked", on_action as *const c_void, a);
                 unsafe { (api().gtk_box_pack_start)(h, b, 0, 0, 0); }
                 Some(h)
@@ -719,11 +785,27 @@ fn update_tools(ctx: &Ctx, page: usize) {
         (api().gtk_widget_set_visible)(ctx.av_quick_btn, if page == 7 { 1 } else { 0 });
         (api().gtk_widget_set_visible)(ctx.av_full_btn, if page == 7 { 1 } else { 0 });
         (api().gtk_widget_set_visible)(ctx.av_update_btn, if page == 7 { 1 } else { 0 });
+        (api().gtk_widget_set_visible)(ctx.search[3], if page == 8 { 1 } else { 0 });
+        (api().gtk_widget_set_visible)(ctx.path_entry, if page == 8 || page == 9 { 1 } else { 0 });
+        (api().gtk_widget_set_visible)(ctx.reg_export, if page == 8 { 1 } else { 0 });
+        (api().gtk_widget_set_visible)(ctx.reg_import, if page == 8 { 1 } else { 0 });
+        (api().gtk_widget_set_visible)(ctx.reg_check, if page == 8 { 1 } else { 0 });
+        (api().gtk_widget_set_visible)(ctx.file_scan_btn, if page == 9 { 1 } else { 0 });
+        (api().gtk_widget_set_visible)(ctx.file_del_btn, if page == 9 { 1 } else { 0 });
     }
 }
 
 fn render(ctx: &mut Ctx, page: usize) {
-    unsafe { (api().gtk_notebook_set_current_page)(ctx.notebook, page as c_int); }
+    unsafe {
+        (api().gtk_notebook_set_current_page)(ctx.notebook, page as c_int);
+        // Подставляем разумный путь по умолчанию: файл бэкапа для реестра, папка для поиска файлов
+        let cur = std::ffi::CStr::from_ptr((api().gtk_entry_get_text)(ctx.path_entry)).to_string_lossy().to_string();
+        if let Ok(home) = std::env::var("HOME") {
+            let bk = format!("{}/.local/share/lin-organizer/backup.ini", home);
+            if page == 8 && (cur == home || cur.is_empty()) { (api().gtk_entry_set_text)(ctx.path_entry, cs(&bk).as_ptr()); }
+            if page == 9 && cur == bk { (api().gtk_entry_set_text)(ctx.path_entry, cs(&home).as_ptr()); }
+        }
+    }
     update_tools(ctx, page);
     match page {
         0 => {
@@ -771,6 +853,20 @@ fn render(ctx: &mut Ctx, page: usize) {
         7 => {
             render_list(ctx, 7, crate::model::antivirus(), "");
             unsafe { (api().gtk_label_set_text)(ctx.title, cs("Антивирус").as_ptr()); (api().gtk_label_set_text)(ctx.subtitle, cs("Встроенный антивирус без рекламы и внешних программ").as_ptr()); }
+        }
+        8 => {
+            let q = unsafe { std::ffi::CStr::from_ptr((api().gtk_entry_get_text)(ctx.search[3])).to_string_lossy().to_string() };
+            render_list(ctx, 8, crate::model::registry(&q), "");
+            unsafe { (api().gtk_label_set_text)(ctx.title, cs("Реестр и настройки").as_ptr()); (api().gtk_label_set_text)(ctx.subtitle, cs("Просмотр/правка, экспорт и импорт, проверка битых ссылок").as_ptr()); }
+        }
+        9 => {
+            let dir = unsafe { std::ffi::CStr::from_ptr((api().gtk_entry_get_text)(ctx.path_entry)).to_string_lossy().to_string() };
+            render_list(ctx, 9, crate::model::file_scan(if dir.trim().is_empty() { "." } else { &dir }), "");
+            unsafe { (api().gtk_label_set_text)(ctx.title, cs("Дубликаты и большие файлы").as_ptr()); (api().gtk_label_set_text)(ctx.subtitle, cs("Поиск копий по размеру и хэшу + крупные файлы").as_ptr()); }
+        }
+        10 => {
+            render_list(ctx, 10, crate::model::processes(), "");
+            unsafe { (api().gtk_label_set_text)(ctx.title, cs("Процессы").as_ptr()); (api().gtk_label_set_text)(ctx.subtitle, cs("Диспетчер процессов: завершение по PID").as_ptr()); }
         }
         _ => {}
     }
@@ -821,8 +917,10 @@ pub fn run_tab(initial: usize) {
             ("user-trash", "Очистка мусора"), ("applications-system", "Программы и пакеты"),
             ("system-run", "Службы"), ("preferences-system", "Настройки системы"),
             ("utilities-terminal", "Окружение"), ("security-high", "Антивирус"),
+            ("preferences-system", "Реестр и настройки"), ("edit-copy", "Файлы: дубликаты"),
+            ("system-run", "Процессы"),
         ];
-        let mut nav = [ptr::null_mut(); 8];
+        let mut nav = [ptr::null_mut(); 11];
         for (i, (icon, name)) in nav_defs.iter().enumerate() {
             nav[i] = nav_button(icon, name);
             (api().gtk_box_pack_start)(sidebar, nav[i], 0, 0, 0);
@@ -850,7 +948,11 @@ pub fn run_tab(initial: usize) {
         let search0 = (api().gtk_entry_new)(); (api().gtk_entry_set_placeholder_text)(search0, cs("Поиск в автозагрузке...").as_ptr());
         let search1 = (api().gtk_entry_new)(); (api().gtk_entry_set_placeholder_text)(search1, cs("Поиск программы или пакета...").as_ptr());
         let search2 = (api().gtk_entry_new)(); (api().gtk_entry_set_placeholder_text)(search2, cs("Поиск службы...").as_ptr());
-        for e in [search0, search1, search2] { (api().gtk_box_pack_start)(tools, e, 1, 1, 0); }
+        let search3 = (api().gtk_entry_new)(); (api().gtk_entry_set_placeholder_text)(search3, cs("Поиск по реестру/настройкам...").as_ptr());
+        let path_entry = (api().gtk_entry_new)();
+        let default_dir = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")).unwrap_or_else(|_| ".".into());
+        (api().gtk_entry_set_text)(path_entry, cs(&default_dir).as_ptr());
+        for e in [search0, search1, search2, search3, path_entry] { (api().gtk_box_pack_start)(tools, e, 1, 1, 0); }
         let junk_total = label("", "badge");
         let scan_btn = btn("↻ Сканировать", "btn primary");
         let clean_btn = btn("Очистить выбранное", "btn danger");
@@ -860,6 +962,15 @@ pub fn run_tab(initial: usize) {
         (api().gtk_box_pack_start)(tools, clean_btn, 0, 0, 0);
         (api().gtk_box_pack_start)(tools, refresh_btn, 0, 0, 0);
         let fs_btn = btn("Полный экран", "btn");
+        let reg_export = btn("Экспорт", "btn");
+        let reg_import = btn("Импорт", "btn");
+        let reg_check = btn("Проверить ссылки", "btn");
+        let file_scan_btn = btn("Сканировать", "btn primary");
+        let file_del_btn = btn("Удалить копии", "btn danger");
+        for b in [reg_export, reg_import, reg_check, file_scan_btn, file_del_btn] {
+            (api().gtk_widget_set_no_show_all)(b, 1);
+            (api().gtk_box_pack_start)(tools, b, 0, 0, 0);
+        }
         let av_quick_btn = btn("Быстрая проверка", "btn primary");
         let av_full_btn = btn("Полная проверка", "btn");
         let av_update_btn = btn("↻ Обновить базы", "btn");
@@ -877,9 +988,9 @@ pub fn run_tab(initial: usize) {
         (api().gtk_notebook_set_show_tabs)(notebook, 0);
         (api().gtk_box_pack_start)(right, notebook, 1, 1, 0);
 
-        let mut pages = [ptr::null_mut(); 8];
-        let mut list_box = [ptr::null_mut(); 8];
-        for i in 0..8 {
+        let mut pages = [ptr::null_mut(); 11];
+        let mut list_box = [ptr::null_mut(); 11];
+        for i in 0..11 {
             let sw = (api().gtk_scrolled_window_new)(ptr::null_mut(), ptr::null_mut());
             (api().gtk_scrolled_window_set_policy)(sw, GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
             let vbox = (api().gtk_box_new)(GTK_ORIENTATION_VERTICAL, 8);
@@ -897,16 +1008,17 @@ pub fn run_tab(initial: usize) {
         let mut ctx = Box::new(Ctx {
             win, notebook, nav, pages, list_box,
             children: Default::default(),
-            search: [search0, search1, search2],
+            search: [search0, search1, search2, search3],
             status, title, subtitle, junk_total, junk_scan_btn: scan_btn, junk_clean_btn: clean_btn,
             av_quick_btn, av_full_btn, av_update_btn,
+            path_entry, reg_export, reg_import, reg_check, file_scan_btn, file_del_btn,
             current: 0, confirm_destroy: true, nav_updating: false, fullscreen: false, fs_btn: ptr::null_mut(),
         });
         let ctx_ptr = &mut *ctx as *mut Ctx;
 
-        for i in 0..8 { connect(ctx.nav[i] as gpointer, "toggled", on_nav as *const c_void, ctx_ptr as gpointer); }
+        for i in 0..11 { connect(ctx.nav[i] as gpointer, "toggled", on_nav as *const c_void, ctx_ptr as gpointer); }
         connect(refresh_btn as gpointer, "clicked", on_refresh as *const c_void, ctx_ptr as gpointer);
-        for e in [search0, search1, search2] {
+        for e in [search0, search1, search2, search3, path_entry] {
             (api().gtk_widget_set_no_show_all)(e, 1);
             connect(e as gpointer, "changed", on_search as *const c_void, ctx_ptr as gpointer);
         }
@@ -920,7 +1032,12 @@ pub fn run_tab(initial: usize) {
         attach_action(clean_btn, ctx_ptr, "junk_clean", "", "");
         attach_action(cat_btn, ctx_ptr, "catalog_refresh", "", "");
         attach_action(fs_btn, ctx_ptr, "fullscreen", "", "");
-        let tab = initial.min(7);
+        attach_action(reg_export, ctx_ptr, "reg_export", "", "");
+        attach_action(reg_import, ctx_ptr, "reg_import", "", "");
+        attach_action(reg_check, ctx_ptr, "reg_check", "", "");
+        attach_action(file_scan_btn, ctx_ptr, "file_scan", "", "");
+        attach_action(file_del_btn, ctx_ptr, "files_delete", "", "");
+        let tab = initial.min(10);
         (api().gtk_toggle_button_set_active)(nav[tab], 1);
         render(&mut *ctx_ptr, tab);
 

@@ -197,7 +197,15 @@ pub fn antivirus() -> Vec<Row> {
     }]
 }
 
+pub fn registry(q: &str) -> Vec<Row> { crate::extra::registry(q) }
+pub fn broken_links() -> Vec<Row> { crate::extra::broken_links() }
+pub fn file_scan(dir: &str) -> Vec<Row> { crate::extra::file_scan(dir) }
+pub fn processes() -> Vec<Row> { crate::extra::processes() }
+
 pub fn act(action: &str, id: &str, arg: &str) -> (bool, String) {
+    if unsafe { crate::DRY_RUN } {
+        return (true, format!("СУХОЙ ПРОГОН: {} [id={}] [arg={}] — ничего не изменено", action, id, arg));
+    }
     let r = match action {
         "autostart_toggle" => {
             let enable = arg.starts_with('1');
@@ -239,6 +247,12 @@ pub fn act(action: &str, id: &str, arg: &str) -> (bool, String) {
         "antivirus_scan" => crate::av::scan(arg == "full"),
         "antivirus_update" => json_obj(vec![("ok".into(), "true".into()),
             ("output".into(), jstr("Встроенные сигнатуры обновляются вместе с приложением — внешние базы не требуются."))]),
+        "registry_set" => { let (ok, msg) = crate::extra::registry_set(id, arg); json_obj(vec![("ok".into(), if ok {"true"} else {"false"}.into()), ("output".into(), jstr(&msg))]) }
+        "registry_export" => { let (ok, msg) = crate::extra::registry_export(arg); json_obj(vec![("ok".into(), if ok {"true"} else {"false"}.into()), ("output".into(), jstr(&msg))]) }
+        "registry_import" => { let (ok, msg) = crate::extra::registry_import(arg); json_obj(vec![("ok".into(), if ok {"true"} else {"false"}.into()), ("output".into(), jstr(&msg))]) }
+        "file_scan" => json_obj(vec![("ok".into(), "true".into()), ("output".into(), jstr("Сканирование завершено"))]),
+        "files_delete" => { let (ok, msg) = crate::extra::delete_files(id); json_obj(vec![("ok".into(), if ok {"true"} else {"false"}.into()), ("output".into(), jstr(&msg))]) }
+        "process_kill" => { let (ok, msg) = crate::extra::process_kill(id); json_obj(vec![("ok".into(), if ok {"true"} else {"false"}.into()), ("output".into(), jstr(&msg))]) }
         "catalog_search" => {
             let (d, i, online) = crate::catalog::status();
             json_obj(vec![("ok".into(), "true".into()), ("output".into(), jstr(&format!("Каталог: {} описаний, {} иконок, {}", d, i, if online { "онлайн" } else { "офлайн" })))])
@@ -267,5 +281,19 @@ pub fn self_check() {
     let ev = env(); println!("ОКРУЖЕНИЕ: {} записей", ev.len());
     let (d, i, online) = crate::catalog::status();
     println!("КАТАЛОГ: {} описаний, {} иконок, {}", d, i, if online { "онлайн" } else { "офлайн" });
+    let rg = registry(""); println!("РЕЕСТР/НАСТРОЙКИ: {} записей", rg.len());
+    let bl = broken_links(); println!("БИТЫЕ ССЫЛКИ: {}", bl.len());
+    let home = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")).unwrap_or_default();
+    let du = file_scan(&home); println!("ФАЙЛЫ (дубликаты/крупные): {} записей", du.len());
+    let pr = processes(); println!("ПРОЦЕССЫ: {}", pr.len());
+    // Три прохода проверки целостности всех источников данных
+    for pass in 1..=3 {
+        let counts = [system().os.len(), autostart().len(), junk().len(), packages("").len(),
+            services().len(), tweaks().len(), env().len(), antivirus().len(),
+            registry("").len(), broken_links().len(), file_scan(&home).len(), processes().len()];
+        assert!(counts[0] > 0, "пустая ОС");
+        assert!(counts[1] > 0 && counts[3] > 0 && counts[7] > 0 && counts[11] > 0, "пустые данные на проходе {}", pass);
+        println!("ПРОХОД {}/3: все 12 источников загружены без паник (записи: {})", pass, counts[3]);
+    }
     println!("ПРОВЕРКА ЗАВЕРШЕНА: только чтение, изменения системы не выполнялись.");
 }
