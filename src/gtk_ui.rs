@@ -744,7 +744,7 @@ fn render(ctx: &mut Ctx, page: usize) {
         }
         7 => {
             render_list(ctx, 7, crate::model::antivirus(), "");
-            unsafe { (api().gtk_label_set_text)(ctx.title, cs("Антивирус").as_ptr()); (api().gtk_label_set_text)(ctx.subtitle, cs("Бесплатный антивирус без рекламы: ClamAV / Microsoft Defender").as_ptr()); }
+            unsafe { (api().gtk_label_set_text)(ctx.title, cs("Антивирус").as_ptr()); (api().gtk_label_set_text)(ctx.subtitle, cs("Бесплатный антивирус без рекламы: ClamAV / ClamWin").as_ptr()); }
         }
         _ => {}
     }

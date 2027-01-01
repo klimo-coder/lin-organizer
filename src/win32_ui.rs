@@ -156,7 +156,7 @@ const NAV: [(&str, &str, &str); 8] = [
     ("system-run", "Службы", "Управление службами Windows"),
     ("preferences-system", "Настройки системы", "Параметры Проводника и оформления Windows"),
     ("utilities-terminal", "Окружение", "Переменные текущего сеанса"),
-    ("security-high", "Антивирус", "Бесплатный антивирус без рекламы: Microsoft Defender"),
+    ("security-high", "Антивирус", "Бесплатный антивирус без рекламы: ClamAV / ClamWin"),
 ];
 const TOOLS: [(i32, &str, i32, &[usize]); 15] = [
     (210, "", 200, &[1, 3, 4, 6]),
