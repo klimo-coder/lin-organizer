@@ -20,8 +20,9 @@ const GTK_WINDOW_TOPLEVEL: c_int = 0;
 const GTK_WIN_POS_CENTER: c_int = 1;
 const GTK_ICON_SIZE_MENU: c_int = 1;
 const GTK_ICON_SIZE_DND: c_int = 5;
-const GTK_POLICY_NEVER: c_int = 1;
-const GTK_POLICY_AUTOMATIC: c_int = 2;
+const GTK_POLICY_ALWAYS: c_int = 0;
+const GTK_POLICY_AUTOMATIC: c_int = 1;
+const GTK_POLICY_NEVER: c_int = 2;
 const GTK_MESSAGE_QUESTION: u32 = 2;
 const GTK_MESSAGE_WARNING: u32 = 1;
 const GTK_BUTTONS_YES_NO: u32 = 2;
@@ -52,6 +53,7 @@ struct GtkApi {
     gtk_box_pack_start: unsafe extern "C" fn(box_: *mut GtkWidget, child: *mut GtkWidget, expand: c_int, fill: c_int, padding: u32) -> (),
     gtk_button_new: unsafe extern "C" fn() -> *mut GtkWidget,
     gtk_button_new_with_label: unsafe extern "C" fn(label: *const c_char) -> *mut GtkWidget,
+    gtk_button_set_label: unsafe extern "C" fn(b: *mut GtkWidget, label: *const c_char) -> (),
     gtk_button_set_always_show_image: unsafe extern "C" fn(b: *mut GtkWidget, show: c_int) -> (),
     gtk_button_set_image: unsafe extern "C" fn(b: *mut GtkWidget, img: *mut GtkWidget) -> (),
     gtk_check_button_new: unsafe extern "C" fn() -> *mut GtkWidget,
@@ -120,6 +122,9 @@ struct GtkApi {
     gtk_widget_show_all: unsafe extern "C" fn(w: *mut GtkWidget) -> (),
     gtk_window_new: unsafe extern "C" fn(kind: c_int) -> *mut GtkWidget,
     gtk_window_set_default_size: unsafe extern "C" fn(w: *mut GtkWidget, x: c_int, y: c_int) -> (),
+    gtk_window_maximize: unsafe extern "C" fn(w: *mut GtkWidget) -> (),
+    gtk_window_fullscreen: unsafe extern "C" fn(w: *mut GtkWidget) -> (),
+    gtk_window_unfullscreen: unsafe extern "C" fn(w: *mut GtkWidget) -> (),
     gtk_window_set_icon_name: unsafe extern "C" fn(w: *mut GtkWidget, name: *const c_char) -> (),
     gtk_window_set_position: unsafe extern "C" fn(w: *mut GtkWidget, pos: c_int) -> (),
     gtk_window_set_title: unsafe extern "C" fn(w: *mut GtkWidget, title: *const c_char) -> (),
@@ -152,6 +157,7 @@ fn load_gtk() -> Result<&'static GtkApi, String> {
     gtk_box_pack_start: sym(h, "gtk_box_pack_start")?,
     gtk_button_new: sym(h, "gtk_button_new")?,
     gtk_button_new_with_label: sym(h, "gtk_button_new_with_label")?,
+    gtk_button_set_label: sym(h, "gtk_button_set_label")?,
     gtk_button_set_always_show_image: sym(h, "gtk_button_set_always_show_image")?,
     gtk_button_set_image: sym(h, "gtk_button_set_image")?,
     gtk_check_button_new: sym(h, "gtk_check_button_new")?,
@@ -220,6 +226,9 @@ fn load_gtk() -> Result<&'static GtkApi, String> {
     gtk_widget_show_all: sym(h, "gtk_widget_show_all")?,
     gtk_window_new: sym(h, "gtk_window_new")?,
     gtk_window_set_default_size: sym(h, "gtk_window_set_default_size")?,
+    gtk_window_maximize: sym(h, "gtk_window_maximize")?,
+    gtk_window_fullscreen: sym(h, "gtk_window_fullscreen")?,
+    gtk_window_unfullscreen: sym(h, "gtk_window_unfullscreen")?,
     gtk_window_set_icon_name: sym(h, "gtk_window_set_icon_name")?,
     gtk_window_set_position: sym(h, "gtk_window_set_position")?,
     gtk_window_set_title: sym(h, "gtk_window_set_title")?,
@@ -294,6 +303,9 @@ struct Ctx {
     av_update_btn: *mut GtkWidget,
     current: usize,
     confirm_destroy: bool,
+    nav_updating: bool,
+    fullscreen: bool,
+    fs_btn: *mut GtkWidget,
 }
 
 impl Ctx {
@@ -301,7 +313,7 @@ impl Ctx {
         for c in self.children[page].drain(..) { unsafe { (api().gtk_widget_destroy)(c); } }
     }
     fn add(&mut self, page: usize, w: *mut GtkWidget) {
-        unsafe { (api().gtk_container_add)(self.list_box[page], w); (api().gtk_widget_show_all)(w); }
+        unsafe { (api().gtk_box_pack_start)(self.list_box[page], w, 0, 0, 0); (api().gtk_widget_show_all)(w); }
         self.children[page].push(w);
     }
     fn message(&self, s: &str) {
@@ -407,8 +419,15 @@ extern "C" fn on_destroy(_w: *mut GtkWidget, _d: gpointer) { unsafe { (api().gtk
 
 extern "C" fn on_nav(b: *mut GtkWidget, data: gpointer) {
     let ctx = unsafe { &mut *(data as *mut Ctx) };
+    if ctx.nav_updating { return; }
     for i in 0..8 {
         if ctx.nav[i] == b {
+            ctx.nav_updating = true;
+            for j in 0..8 {
+                if j != i { unsafe { (api().gtk_toggle_button_set_active)(ctx.nav[j], 0); } }
+            }
+            unsafe { (api().gtk_toggle_button_set_active)(ctx.nav[i], 1); }
+            ctx.nav_updating = false;
             ctx.current = i;
             unsafe { (api().gtk_notebook_set_current_page)(ctx.notebook, i as c_int); }
             ctx.message("");
@@ -487,6 +506,13 @@ fn handle_action(a: &Action, b: *mut GtkWidget) {
             let (ok, msg) = crate::model::act("catalog_refresh", "", "");
             ctx.message(&format!("{}: {}", if ok { "Каталог обновлён" } else { "Ошибка" }, msg));
             render(ctx, ctx.current);
+        }
+        "fullscreen" => {
+            ctx.fullscreen = !ctx.fullscreen;
+            unsafe {
+                if ctx.fullscreen { (api().gtk_window_fullscreen)(ctx.win); (api().gtk_button_set_label)(ctx.fs_btn, cs("Оконный режим").as_ptr()); }
+                else { (api().gtk_window_unfullscreen)(ctx.win); (api().gtk_button_set_label)(ctx.fs_btn, cs("Полный экран").as_ptr()); }
+            }
         }
         "junk_scan" => { render(ctx, 2); ctx.message("Сканирование завершено"); }
         "antivirus_scan" | "antivirus_update" => {
@@ -744,7 +770,7 @@ fn render(ctx: &mut Ctx, page: usize) {
         }
         7 => {
             render_list(ctx, 7, crate::model::antivirus(), "");
-            unsafe { (api().gtk_label_set_text)(ctx.title, cs("Антивирус").as_ptr()); (api().gtk_label_set_text)(ctx.subtitle, cs("Бесплатный антивирус без рекламы: ClamAV / ClamWin").as_ptr()); }
+            unsafe { (api().gtk_label_set_text)(ctx.title, cs("Антивирус").as_ptr()); (api().gtk_label_set_text)(ctx.subtitle, cs("Встроенный антивирус без рекламы и внешних программ").as_ptr()); }
         }
         _ => {}
     }
@@ -833,6 +859,7 @@ pub fn run_tab(initial: usize) {
         (api().gtk_box_pack_start)(tools, scan_btn, 0, 0, 0);
         (api().gtk_box_pack_start)(tools, clean_btn, 0, 0, 0);
         (api().gtk_box_pack_start)(tools, refresh_btn, 0, 0, 0);
+        let fs_btn = btn("Полный экран", "btn");
         let av_quick_btn = btn("Быстрая проверка", "btn primary");
         let av_full_btn = btn("Полная проверка", "btn");
         let av_update_btn = btn("↻ Обновить базы", "btn");
@@ -856,6 +883,7 @@ pub fn run_tab(initial: usize) {
             let sw = (api().gtk_scrolled_window_new)(ptr::null_mut(), ptr::null_mut());
             (api().gtk_scrolled_window_set_policy)(sw, GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
             let vbox = (api().gtk_box_new)(GTK_ORIENTATION_VERTICAL, 8);
+            (api().gtk_widget_set_vexpand)(vbox, 0);
             (api().gtk_widget_set_margin_top)(vbox, 10);
             (api().gtk_widget_set_margin_bottom)(vbox, 20);
             (api().gtk_widget_set_margin_start)(vbox, 12);
@@ -872,7 +900,7 @@ pub fn run_tab(initial: usize) {
             search: [search0, search1, search2],
             status, title, subtitle, junk_total, junk_scan_btn: scan_btn, junk_clean_btn: clean_btn,
             av_quick_btn, av_full_btn, av_update_btn,
-            current: 0, confirm_destroy: true,
+            current: 0, confirm_destroy: true, nav_updating: false, fullscreen: false, fs_btn: ptr::null_mut(),
         });
         let ctx_ptr = &mut *ctx as *mut Ctx;
 
@@ -891,11 +919,14 @@ pub fn run_tab(initial: usize) {
         attach_action(scan_btn, ctx_ptr, "junk_scan", "", "");
         attach_action(clean_btn, ctx_ptr, "junk_clean", "", "");
         attach_action(cat_btn, ctx_ptr, "catalog_refresh", "", "");
+        attach_action(fs_btn, ctx_ptr, "fullscreen", "", "");
         let tab = initial.min(7);
         (api().gtk_toggle_button_set_active)(nav[tab], 1);
         render(&mut *ctx_ptr, tab);
 
+        ctx.fs_btn = fs_btn;
         (api().gtk_widget_show_all)(win);
+        (api().gtk_window_maximize)(win);
         render(&mut *ctx_ptr, tab);
         println!("Lin Organizer запущен (нативный интерфейс GTK3)");
         (api().gtk_main)();

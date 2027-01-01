@@ -185,21 +185,14 @@ pub fn env() -> Vec<Row> {
 }
 
 pub fn antivirus() -> Vec<Row> {
-    let m = crate::json_map(&{
-        #[cfg(not(windows))] { crate::lin::antivirus_status() }
-        #[cfg(windows)] { crate::win::antivirus_status() }
-    });
-    let installed = m.get("installed").map(|s| s == "true").unwrap_or(false);
-    let engine = m.get("engine").cloned().unwrap_or_default();
-    let out = m.get("output").cloned().unwrap_or_default();
     vec![Row {
         id: "antivirus".into(),
-        title: if installed { format!("{} — активен", engine) } else { format!("{} — не установлен", engine) },
-        desc: out.replace("\n", " • "),
-        meta: if cfg!(windows) { "Встроенный антивирус Windows, без рекламы" } else { "Проверка по требованию, без фоновых процессов и рекламы" }.into(),
-        badge: if installed { "вкл" } else { "не установлен" }.into(),
+        title: format!("Встроенный сканер Lin Organizer — {} сигнатур", crate::av::SIGNATURES.len()),
+        desc: "Вшит в приложение: сигнатуры и эвристики, без внешних программ, обновлений из сети и рекламы".into(),
+        meta: "Проверка только по кнопке, не нагружает ПК в простое".into(),
+        badge: "вшит".into(),
         icon: "security-high".into(),
-        enabled: installed,
+        enabled: true,
         kind: "info".into(),
     }]
 }
@@ -243,14 +236,9 @@ pub fn act(action: &str, id: &str, arg: &str) -> (bool, String) {
             let (d, i) = crate::catalog::refresh(&entries);
             json_obj(vec![("ok".into(), "true".into()), ("output".into(), jstr(&format!("Обновлено описаний: {}, иконок: {}", d, i)))])
         }
-        "antivirus_scan" => {
-            #[cfg(not(windows))] { crate::lin::antivirus_scan(arg) }
-            #[cfg(windows)] { crate::win::antivirus_scan(arg) }
-        }
-        "antivirus_update" => {
-            #[cfg(not(windows))] { crate::lin::antivirus_update() }
-            #[cfg(windows)] { crate::win::antivirus_update() }
-        }
+        "antivirus_scan" => crate::av::scan(arg == "full"),
+        "antivirus_update" => json_obj(vec![("ok".into(), "true".into()),
+            ("output".into(), jstr("Встроенные сигнатуры обновляются вместе с приложением — внешние базы не требуются."))]),
         "catalog_search" => {
             let (d, i, online) = crate::catalog::status();
             json_obj(vec![("ok".into(), "true".into()), ("output".into(), jstr(&format!("Каталог: {} описаний, {} иконок, {}", d, i, if online { "онлайн" } else { "офлайн" })))])

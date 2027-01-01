@@ -4,7 +4,7 @@ set -euo pipefail
 P="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="$HOME/Загрузки/Lin Organizer"
 WORK="$(mktemp -d /tmp/opencode/pkg.XXXXXX)"
-VER="2.0.0"
+VER="2.1.0"
 MINGW="/tmp/opencode/tools/cross/usr/bin"
 trap 'rm -rf "$WORK"' EXIT
 mkdir -p "$OUT" "$WORK"

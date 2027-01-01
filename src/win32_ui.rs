@@ -156,7 +156,7 @@ const NAV: [(&str, &str, &str); 8] = [
     ("system-run", "Службы", "Управление службами Windows"),
     ("preferences-system", "Настройки системы", "Параметры Проводника и оформления Windows"),
     ("utilities-terminal", "Окружение", "Переменные текущего сеанса"),
-    ("security-high", "Антивирус", "Бесплатный антивирус без рекламы: ClamAV / ClamWin"),
+    ("security-high", "Антивирус", "Встроенный антивирус без рекламы и внешних программ"),
 ];
 const TOOLS: [(i32, &str, i32, &[usize]); 15] = [
     (210, "", 200, &[1, 3, 4, 6]),
@@ -657,7 +657,7 @@ pub fn run() {
         if s.hwnd.is_null() { ST = null_mut(); return; }
         create_controls(&mut s);
         render(&mut s);
-        ShowWindow(s.hwnd, 5); UpdateWindow(s.hwnd);
+        ShowWindow(s.hwnd, 3); UpdateWindow(s.hwnd);
         let mut m: MSG = std::mem::zeroed();
         while GetMessageW(&mut m, null_mut(), 0, 0) > 0 {
             TranslateMessage(&m); DispatchMessageW(&m);

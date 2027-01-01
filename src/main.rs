@@ -1,4 +1,5 @@
 // Lin Organizer — бесплатный аналог Reg Organizer (нативный GUI, без браузера).
+mod av;
 mod catalog;
 mod model;
 #[cfg(not(windows))] mod lin;
@@ -197,6 +198,11 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     if args.iter().any(|a| a == "--check" || a == "/check") {
         model::self_check();
+        return;
+    }
+    if let Some(full) = args.iter().find_map(|a| a.strip_prefix("--scan").map(|v| v == "-full")) {
+        let r = crate::json_map(&av::scan(full));
+        println!("{}", r.get("output").cloned().unwrap_or_default());
         return;
     }
     #[cfg(windows)] {
